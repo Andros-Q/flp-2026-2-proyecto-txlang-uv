@@ -47,9 +47,9 @@ del repositorio en cada fecha.
 3. **Se califica el último commit anterior a la fecha y hora de cierre.** Lo
    que se suba después no se tiene en cuenta. La primera entrega se
    comprueba en la sustentación, en el historial de commits.
-4. Solo archivos de texto: código `.rkt` en la raíz e informes `.md` en
-   `docs/`. Fórmulas en LaTeX y diagramas en Mermaid dentro del Markdown; no
-   se aceptan PDF, DOCX ni imágenes.
+4. Solo archivos de texto: código `.rkt` en la raíz y en `src/`, e informes
+   `.md` en `docs/`. Fórmulas en LaTeX y diagramas en Mermaid dentro del
+   Markdown; no se aceptan PDF, DOCX ni imágenes.
 5. Las primeras líneas de cada `.rkt` llevan los autores:
    `;Autores: Nombre1 Codigo1, Nombre2 Codigo2`.
 6. El historial de commits se revisa para ver el aporte de cada integrante,
@@ -59,20 +59,25 @@ del repositorio en cada fecha.
 ## Cómo está organizado
 
 ```
-interprete-txlang.rkt        el interpretador, en nueve secciones
-pruebas-txlang.rkt           la batería de pruebas del grupo
-ejemplos-anexo.rkt           los diez programas del anexo del enunciado
-docs/informe-correccion.md   se llena la plantilla (entrega final)
-docs/informe-ast.md          se llena la plantilla (entrega final)
+interprete-txlang.rkt          entrada que reúne y exporta los módulos
+pruebas-txlang.rkt             la batería de pruebas del grupo
+ejemplos-anexo.rkt             los diez programas del anexo del enunciado
+src/sintaxis.rkt               léxico, gramática, AST y scan&parse
+src/unparse.rkt                del AST de vuelta al texto
+src/ambiente.rkt               ambiente de evaluación
+src/almacen.rkt                almacén de referencias
+src/valores.rkt                valores, extractores y conversión a texto
+src/tipos.rkt                  chequeador de tipos
+src/interprete.rkt             evaluación de expresiones y primitivas
+src/interfaz.rkt               interpretar, correr y tipo-del-programa
+docs/informe-correccion.md     informe de corrección (entrega final)
+docs/informe-ast.md            informe de AST (entrega final)
 ```
 
-`interprete-txlang.rkt` trae el andamiaje mínimo para que las baterías
-corran: una gramática con un solo literal y la interfaz que usan las pruebas
-(`scan&parse`, `unparse`, `correr`, `tipo-del-programa`). Las nueve secciones
-están marcadas y en el orden en que se construye un interpretador; el grupo
-las llena siguiendo el enunciado. Si hacen falta funciones auxiliares, van
-en el mismo archivo. Las plantillas de `docs/` se llenan en el mismo
-archivo, reemplazando los marcadores `{{...}}` y sin quitar las secciones.
+Las pruebas y los ejemplos siguen importando `interprete-txlang.rkt`.
+Cada función auxiliar queda en el módulo donde se usa. Las plantillas
+de `docs/` se llenan reemplazando los marcadores `{{...}}` y conservando
+las secciones.
 
 ## Cómo se corre
 
