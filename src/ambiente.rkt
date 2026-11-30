@@ -12,6 +12,7 @@
 ;;Creacion de datatype de ambiente con su variante de ambiente extendido y otra variante de ambiente recursivo
 (define-datatype  ambiente ambiente?
   (ambiente-vacio)
+  (ambiente-con-registros (tabla list?))
   (ambiente-extendido (ids (list-of symbol?))
                       (valores list?)
                       (env-old ambiente?))
@@ -32,6 +33,8 @@
         (eopl:error 'apply-env
                     "No se encontro el identificador: ~s"
                     id))
+      (ambiente-con-registros (tabla)
+        (apply-env (ambiente-vacio) id))
       (ambiente-extendido (ids valores env-old)
         (letrec
             ((buscar-listas

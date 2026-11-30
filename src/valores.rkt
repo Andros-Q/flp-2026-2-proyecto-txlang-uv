@@ -15,6 +15,12 @@
     ;; Asi valores no necesita importar ambiente.
     (ambiente (lambda (amb) #t))))
 
+;; los campos guardan pares de nombre y valor
+(define-datatype registro-val registro-val?
+  (un-registro
+    (nombre symbol?)
+    (campos (list-of pair?))))
+
 (define entero-txl?
   (lambda (v) (and (integer? v) (exact? v))))
 
@@ -37,6 +43,10 @@
       ((referencia-interprete? v)
        (string-append "<ref " (number->string (ubicacion-referencia v)) ">"))
       ((procval? v) "<procedimiento>")
+      ((registro-val? v)
+       (cases registro-val v
+         (un-registro (nombre campos)
+           (string-append "<registro " (symbol->string nombre) ">"))))
       (else (valor-interprete-a-texto v)))))
 
 ;; Convierte valores del lenguaje a texto para las primitivas.

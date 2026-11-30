@@ -63,7 +63,7 @@
 
 (define valor-a-imprimir
   (lambda (v)
-    (if (or (referencia-interprete? v) (procval? v))
+    (if (or (referencia-interprete? v) (procval? v) (registro-val? v))
         (valor->texto v)
         (valor-interprete-a-texto v))))
 
