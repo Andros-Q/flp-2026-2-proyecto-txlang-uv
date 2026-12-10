@@ -67,4 +67,15 @@
           )
         ))))
 
+;; busca la declaracion en el ambiente inicial del programa
+(define buscar-declaracion-registro
+  (lambda (amb nombre)
+    (cases ambiente amb
+      (ambiente-vacio () #f)
+      (ambiente-con-registros (tabla) (assq nombre tabla))
+      (ambiente-extendido (ids valores anterior)
+        (buscar-declaracion-registro anterior nombre))
+      (ambiente-recursivo (nombres parametros cuerpos anterior)
+        (buscar-declaracion-registro anterior nombre)))))
+
 (provide (all-defined-out))
