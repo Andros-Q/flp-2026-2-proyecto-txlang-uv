@@ -12,6 +12,7 @@
 ;;Creacion de datatype de ambiente con su variante de ambiente extendido y otra variante de ambiente recursivo
 (define-datatype  ambiente ambiente?
   (ambiente-vacio)
+  (ambiente-con-registros (tabla list?))
   (ambiente-extendido (ids (list-of symbol?))
                       (valores list?)
                       (env-old ambiente?))
@@ -32,6 +33,8 @@
         (eopl:error 'apply-env
                     "No se encontro el identificador: ~s"
                     id))
+      (ambiente-con-registros (tabla)
+        (apply-env (ambiente-vacio) id))
       (ambiente-extendido (ids valores env-old)
         (letrec
             ((buscar-listas
@@ -63,5 +66,16 @@
           (buscar-procname proc-names idss bodies env) ;;Llamo funcion auxiliar
           )
         ))))
+
+;; busca la declaracion en el ambiente inicial del programa
+(define buscar-declaracion-registro
+  (lambda (amb nombre)
+    (cases ambiente amb
+      (ambiente-vacio () #f)
+      (ambiente-con-registros (tabla) (assq nombre tabla))
+      (ambiente-extendido (ids valores anterior)
+        (buscar-declaracion-registro anterior nombre))
+      (ambiente-recursivo (nombres parametros cuerpos anterior)
+        (buscar-declaracion-registro anterior nombre)))))
 
 (provide (all-defined-out))

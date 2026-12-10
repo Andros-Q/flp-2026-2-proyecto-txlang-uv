@@ -4,7 +4,8 @@
 ;Jhon Fabricio Hurtado Marin Codigo: 2459472
 ;Juan Esteban Aguirre Castañeda Codigo:2459676
 
-(require "sintaxis.rkt"
+(require (only-in racket/base remq)
+         "sintaxis.rkt"
          "ambiente.rkt"
          "almacen.rkt"
          "valores.rkt")
@@ -63,7 +64,7 @@
 
 (define valor-a-imprimir
   (lambda (v)
-    (if (or (referencia-interprete? v) (procval? v))
+    (if (or (referencia-interprete? v) (procval? v) (registro-val? v))
         (valor->texto v)
         (valor-interprete-a-texto v))))
 
@@ -269,6 +270,44 @@
                     "Se intento aplicar un valor que no es procedimiento: ~s"
                     procedimiento))))
 
+;; quita de la lista cada campo encontrado; los que queden son faltantes
+(define validar-campos-registro
+  (lambda (nombre recibidos declarados)
+    (let recorrer ((pendientes declarados) (campos recibidos))
+      (cond
+        ((null? campos)
+         (if (null? pendientes)
+             #t
+             (eopl:error 'new "falta el campo ~s en ~s"
+                         (car pendientes) nombre)))
+        ((memq (car campos) pendientes)
+         (recorrer (remq (car campos) pendientes) (cdr campos)))
+        ((memq (car campos) declarados)
+         (eopl:error 'new "campo repetido ~s en ~s" (car campos) nombre))
+        (else
+         (eopl:error 'new "campo no declarado ~s en ~s" (car campos) nombre))))))
+
+(define construir-registro
+  (lambda (nombre campos amb)
+    (let ((declaracion (buscar-declaracion-registro amb nombre)))
+      (if declaracion
+          (let ((nombres (map nombre-ligadura campos)))
+            (validar-campos-registro nombre nombres (map car (cdr declaracion)))
+            (un-registro nombre (map cons nombres (valores-ligaduras campos amb))))
+          (eopl:error 'new "registro no declarado: ~s" nombre)))))
+
+(define leer-campo-registro
+  (lambda (valor campo)
+    (if (registro-val? valor)
+        (cases registro-val valor
+          (un-registro (nombre campos)
+            (let ((entrada (assq campo campos)))
+              (if entrada
+                  (cdr entrada)
+                  (eopl:error 'field "el registro ~s no tiene el campo ~s"
+                              nombre campo)))))
+        (eopl:error 'field "se esperaba un registro y se recibio: ~s" valor))))
+
 (define value-of
   (lambda (exp amb)
     (cases expresion exp
@@ -364,7 +403,13 @@
                 amb)))
           (value-of cuerpo ambiente-rec)))
 
-      ;; Expresiones reservadas para la segunda entrega.
+      (new-exp (nombre campos)
+        (construir-registro nombre campos amb))
+
+      (field-exp (registro campo)
+        (leer-campo-registro (value-of registro amb) campo))
+
+      ;; quedan pendientes atomic y abort
       (else
        (eopl:error 'value-of
                    "Esta expresion no pertenece al alcance de la primera entrega: ~s"
