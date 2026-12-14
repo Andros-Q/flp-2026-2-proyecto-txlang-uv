@@ -1,5 +1,8 @@
 #lang eopl
-;Autores: Yonier Alejandro Vega Rojas 2477056
+;Autores: Andres Felipe Quiceno gil Codigo:2477362
+;Yonier Alejandro Vega Rojas Codigo:2477056
+;Jhon Fabricio Hurtado Marin Codigo: 2459472
+;Juan Esteban Aguirre Castañeda Codigo:2459676
 
 (require (only-in rackunit check-equal? check-exn)
          "interprete-txlang.rkt")
