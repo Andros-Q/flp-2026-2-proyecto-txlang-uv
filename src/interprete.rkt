@@ -310,6 +310,10 @@
 
 
 
+;; Un aborto se levanta como excepcion y lo atrapa el atomic mas cercano.
+(define-datatype aborto-txl aborto-txl?
+  (un-aborto (mensaje string?)))
+
 (define value-of
   (lambda (exp amb)
     (cases expresion exp
@@ -411,6 +415,31 @@
       (field-exp (registro campo)
         (leer-campo-registro (value-of registro amb) campo))
 
+
+      (atomic-exp (cuerpo id manejador)
+        (begin
+          (begin-transaction!)
+          (let ((resultado
+                 (with-handlers ((aborto-txl? (lambda (a) a)))
+                   (value-of cuerpo amb))))
+            (if (aborto-txl? resultado)
+                (begin
+                  (rollback-transaction!)
+                  (value-of manejador
+                            (ambiente-extendido
+                             (list id)
+                             (list (cases aborto-txl resultado
+                                     (un-aborto (mensaje) mensaje)))
+                             amb)))
+                (begin
+                  (commit-transaction!)
+                  resultado)))))
+
+      (abort-exp (e)
+        (let ((mensaje (value-of e amb)))
+          (if (transaction-active?)
+              (raise (un-aborto mensaje) #t)
+              (eopl:error 'abort "abort fuera de un bloque atomic: ~s" mensaje))))
 
       (else
        (eopl:error 'value-of

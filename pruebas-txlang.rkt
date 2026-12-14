@@ -64,6 +64,28 @@
           (begin (set! fallidas (+ fallidas 1))
                  (eopl:printf "  FALLA ~a: se esperaba un rechazo y llegó ~s~%" etiqueta r))))))
 
+;; ¿el texto contiene el fragmento?
+(define contiene?
+  (lambda (texto fragmento)
+    (let ((n (string-length texto)) (k (string-length fragmento)))
+      (let buscar ((i 0))
+        (cond
+          ((> (+ i k) n) #f)
+          ((string=? (substring texto i (+ i k)) fragmento) #t)
+          (else (buscar (+ i 1))))))))
+
+;; El chequeador rechaza el programa y el mensaje dice qué esperaba y qué
+;; encontró. El mensaje debe ser del chequeador (type-of) y no del evaluador.
+(define prueba-mal-tipado
+  (lambda (etiqueta texto fragmento)
+    (let ((r (intentar texto)))
+      (if (and (empieza-con-error? r) (contiene? r fragmento))
+          (begin (set! pasadas (+ pasadas 1))
+                 (eopl:printf "  ok    ~a  [~a]~%" etiqueta r))
+          (begin (set! fallidas (+ fallidas 1))
+                 (eopl:printf "  FALLA ~a: se esperaba un error con ~s y llegó ~s~%"
+                              etiqueta fragmento r))))))
+
 ;; unparse del árbol de un texto vuelve a parsear al mismo árbol.
 (define ida-y-vuelta
   (lambda (etiqueta texto)
@@ -217,7 +239,7 @@
 
 ;; Transacciones: confirmacion, reversión, escrituras repetidas y anidamiento.
 (prueba "atomic confirma sus escrituras"
-        "let x = ref(1) in begin atomic set x := 5 onfail (m) 0 end; deref(x) end end"
+        "let x = ref(1) in begin atomic set x := 5 onfail (m) unit end; deref(x) end end"
         "5")
 (prueba "atomic revierte sus escrituras"
         "let x = ref(1) in begin atomic begin set x := 5; abort(\"fallo\") end onfail (m) 0 end; deref(x) end end"
@@ -247,11 +269,212 @@
                "no")
            "si")
 
-;; Agregue aqui pruebas de registros y del chequeador: al menos cinco
-;; programas mal tipados con prueba-rechazo o prueba-tipo. Por ejemplo:
-;;
-;; (prueba-tipo "tipo de un proc" "proc (x: int) x end" "(int -> int)")
-;; (prueba-rechazo "suma de int y bool" "+(1, true)")
+;; Registros: construccion, acceso, campos en cualquier orden y mutacion por
+;; la celda que guarda el campo.
+(define cuenta "record Cuenta { titular: string, saldo: ref(int) } ")
+
+(prueba "registro: acceso a un campo"
+        (string-append cuenta "field(new Cuenta { titular = \"Ana\", saldo = ref(300) }, titular)")
+        "\"Ana\"")
+(prueba "registro: campos en otro orden"
+        (string-append cuenta "let c = new Cuenta { saldo = ref(7), titular = \"Eva\" } in deref(field(c, saldo)) end")
+        "7")
+(prueba "registro: el campo mutable se escribe"
+        (string-append cuenta "let c = new Cuenta { titular = \"Ana\", saldo = ref(300) } in begin set field(c, saldo) := 250; deref(field(c, saldo)) end end")
+        "250")
+(prueba "registro: pasa como argumento"
+        (string-append cuenta "let c = new Cuenta { titular = \"Ana\", saldo = ref(1) }, leer = proc (x: Cuenta) deref(field(x, saldo)) end in apply leer(c) end")
+        "1")
+(prueba "registro: lo devuelve una funcion"
+        (string-append cuenta "letrec Cuenta crear (n: int) = new Cuenta { titular = \"Ana\", saldo = ref(n) } in deref(field(apply crear(9), saldo)) end")
+        "9")
+(prueba-mal-tipado "registro: falta un campo"
+                   (string-append cuenta "new Cuenta { titular = \"Ana\" }")
+                   "falta el campo saldo en Cuenta")
+(prueba-mal-tipado "registro: sobra un campo"
+                   (string-append cuenta "new Cuenta { titular = \"Ana\", saldo = ref(1), extra = 1 }")
+                   "campo no declarado extra en Cuenta")
+(prueba-mal-tipado "registro: campo repetido"
+                   (string-append cuenta "new Cuenta { titular = \"A\", titular = \"B\", saldo = ref(1) }")
+                   "campo repetido titular en Cuenta")
+(prueba-mal-tipado "registro: campo inexistente en field"
+                   (string-append cuenta "field(new Cuenta { titular = \"A\", saldo = ref(1) }, extra)")
+                   "el registro Cuenta no tiene el campo extra")
+(prueba-mal-tipado "registro: new de un registro no declarado"
+                   "new Cuenta { titular = \"A\" }"
+                   "registro no declarado: Cuenta")
+
+;; Transacciones: el mensaje del aborto llega al manejador y un aborto dentro
+;; de un manejador lo atrapa la transaccion padre.
+(prueba "el manejador recibe el mensaje del aborto"
+        "atomic abort(\"boom\") onfail (m) m end"
+        "\"boom\"")
+(prueba "un aborto dentro del manejador lo atrapa el padre"
+        "atomic atomic abort(\"a\") onfail (m) abort(\"b\") end onfail (m2) m2 end"
+        "\"b\"")
+(prueba "el bloque atomic devuelve el valor del cuerpo si confirma"
+        "let x = ref(1) in atomic begin set x := 8; deref(x) end onfail (m) 0 end end"
+        "8")
+(prueba "dentro del bloque deref ve lo que se escribio"
+        "let x = ref(1) in atomic begin set x := 8; if ==(deref(x), 8) then abort(\"visto\") else abort(\"no\") end end onfail (m) m end end"
+        "\"visto\"")
+
+;;; ==========================================================
+;;; Chequeo de tipos: el tipo que se le asigna a cada programa
+;;; ==========================================================
+
+(eopl:printf "~%== Tipos ==~%")
+
+(prueba-tipo "tipo de un entero" "42" "int")
+(prueba-tipo "tipo de un flotante" "3.14" "float")
+(prueba-tipo "tipo de una cadena" "\"hola\"" "string")
+(prueba-tipo "tipo de un caracter" "'a'" "char")
+(prueba-tipo "tipo de un booleano" "true" "bool")
+(prueba-tipo "tipo de unit" "unit" "unit")
+(prueba-tipo "tipo de un proc" "proc (x: int) x end" "(int -> int)")
+(prueba-tipo "tipo de un proc de dos parametros"
+             "proc (a: int, b: bool) b end" "(int, bool -> bool)")
+(prueba-tipo "tipo de un proc sin parametros" "proc () 1 end" "( -> int)")
+(prueba-tipo "tipo de un proc que devuelve un proc"
+             "proc (x: int) proc (y: int) +(x, y) end end" "(int -> (int -> int))")
+(prueba-tipo "tipo de ref" "ref(1)" "ref(int)")
+(prueba-tipo "tipo de ref de ref" "ref(ref(true))" "ref(ref(bool))")
+(prueba-tipo "tipo de deref" "deref(ref(\"a\"))" "string")
+(prueba-tipo "tipo de set" "let c = ref(1) in set c := 2 end" "unit")
+(prueba-tipo "tipo de while" "while false do 1 end" "unit")
+(prueba-tipo "suma de flotantes" "+(1.5, 2.5)" "float")
+(prueba-tipo "division entera" "/(7, 2)" "int")
+(prueba-tipo "relacional devuelve bool" "<(1, 2)" "bool")
+(prueba-tipo "igualdad de cadenas" "==(\"a\", \"b\")" "bool")
+(prueba-tipo "length devuelve int" "length(\"hola\")" "int")
+(prueba-tipo "to-string devuelve string" "to-string(5)" "string")
+(prueba-tipo "to-number devuelve int" "to-number(\"5\")" "int")
+(prueba-tipo "print devuelve unit" "print(1)" "unit")
+(prueba-tipo "if toma el tipo de sus ramas"
+             "if true then 1 elif false then 2 else 3 end" "int")
+(prueba-tipo "begin toma el tipo de la ultima expresion" "begin 1; true end" "bool")
+(prueba-tipo "let toma el tipo del cuerpo" "let a = 1, b = \"x\" in b end" "string")
+(prueba-tipo "las ligaduras de un let no se ven entre si en los tipos"
+             "let x = 1 in let x = true, y = x in y end end" "int")
+(prueba-tipo "letrec con tipo declarado"
+             "letrec int fact (n: int) = if ==(n, 0) then 1 else *(n, apply fact(-(n, 1))) end in fact end"
+             "(int -> int)")
+(prueba-tipo "letrec con recursion mutua"
+             "letrec bool par (n: int) = if ==(n, 0) then true else apply impar(-(n, 1)) end bool impar (n: int) = if ==(n, 0) then false else apply par(-(n, 1)) end in apply par(4) end"
+             "bool")
+(prueba-tipo "apply devuelve el tipo de retorno"
+             "apply proc (x: int) <(x, 0) end (5)" "bool")
+(prueba-tipo "atomic: cuerpo y manejador del mismo tipo"
+             "atomic 1 onfail (m) length(m) end" "int")
+(prueba-tipo "en el manejador m es una cadena" "atomic unit onfail (m) print(m) end" "unit")
+(prueba-tipo "abort es compatible con cualquier tipo esperado"
+             "if true then 1 else abort(\"x\") end" "int")
+(prueba-tipo "abort como rama del atomic" "atomic abort(\"x\") onfail (m) 5 end" "int")
+(prueba-tipo "tipo de un registro" (string-append cuenta "new Cuenta { titular = \"A\", saldo = ref(1) }") "Cuenta")
+(prueba-tipo "tipo de un campo"
+             (string-append cuenta "field(new Cuenta { titular = \"A\", saldo = ref(1) }, saldo)")
+             "ref(int)")
+(prueba-tipo "un registro como parametro"
+             (string-append cuenta "proc (c: Cuenta) deref(field(c, saldo)) end")
+             "(Cuenta -> int)")
+
+;;; ==========================================================
+;;; Programas mal tipados: el chequeador los rechaza con el tipo
+;;; que esperaba y el que encontro
+;;; ==========================================================
+
+(eopl:printf "~%== Programas mal tipados ==~%")
+
+(prueba-mal-tipado "ejemplo 9: escribir un int en una ref(bool)"
+                   "let bandera = ref(true) in set bandera := 1 end"
+                   "En set (valor asignado): se esperaba bool y se encontro int")
+(prueba-mal-tipado "ejemplo 9, segundo caso: deref de un int"
+                   "deref(5)"
+                   "En deref: se esperaba una referencia ref(T) y se encontro int")
+(prueba-mal-tipado "set sobre algo que no es una referencia"
+                   "set 1 := 2"
+                   "En set (lado izquierdo): se esperaba una referencia ref(T) y se encontro int")
+(prueba-mal-tipado "suma de int y bool"
+                   "+(1, true)"
+                   "En la primitiva +: se esperaba int y se encontro bool")
+(prueba-mal-tipado "suma de int y float"
+                   "+(1, 2.0)"
+                   "se esperaba int y se encontro float")
+(prueba-mal-tipado "residuo de flotantes"
+                   "%(1.5, 2)"
+                   "En la primitiva %: se esperaba int y se encontro float")
+(prueba-mal-tipado "operandos no numericos"
+                   "-(\"a\", \"b\")"
+                   "En la primitiva -: se esperaba int o float y se encontro string")
+(prueba-mal-tipado "and con un entero"
+                   "and(1, true)"
+                   "En la primitiva and: se esperaba bool y se encontro int")
+(prueba-mal-tipado "concat de un entero"
+                   "concat(\"a\", 1)"
+                   "En la primitiva concat: se esperaba string y se encontro int")
+(prueba-mal-tipado "length de un entero"
+                   "length(5)"
+                   "En la primitiva length: se esperaba string y se encontro int")
+(prueba-mal-tipado "if con prueba entera"
+                   "if 1 then 2 else 3 end"
+                   "En la prueba del if: se esperaba bool y se encontro int")
+(prueba-mal-tipado "if con ramas de distinto tipo"
+                   "if true then 1 else \"a\" end"
+                   "En las ramas del if: se esperaba int y se encontro string")
+(prueba-mal-tipado "elif con rama de otro tipo"
+                   "if false then 1 elif true then true else 3 end"
+                   "En las ramas del if: se esperaba int y se encontro bool")
+(prueba-mal-tipado "while con condicion entera"
+                   "while 1 do 2 end"
+                   "En la condicion del while: se esperaba bool y se encontro int")
+(prueba-mal-tipado "apply de algo que no es procedimiento"
+                   "apply 5(1)"
+                   "En apply (operador): se esperaba un procedimiento y se encontro int")
+(prueba-mal-tipado "apply con argumento de otro tipo"
+                   "apply proc (x: int) x end (true)"
+                   "En el argumento 1 de apply: se esperaba int y se encontro bool")
+(prueba-mal-tipado "apply con cantidad incorrecta de argumentos"
+                   "apply proc (x: int) x end (1, 2)"
+                   "se esperaban 1 argumentos y se encontraron 2")
+(prueba-mal-tipado "ref(int) donde se espera ref(bool)"
+                   "let f = proc (r: ref(bool)) deref(r) end in apply f(ref(1)) end"
+                   "se esperaba ref(bool) y se encontro ref(int)")
+(prueba-mal-tipado "cuerpo de letrec que no devuelve el tipo declarado"
+                   "letrec int f (n: int) = true in apply f(1) end"
+                   "En el cuerpo de la funcion f: se esperaba int y se encontro bool")
+(prueba-mal-tipado "atomic con cuerpo y manejador de distinto tipo"
+                   "atomic 1 onfail (m) \"a\" end"
+                   "En atomic (manejador onfail): se esperaba int y se encontro string")
+(prueba-mal-tipado "en el manejador m es una cadena, no un entero"
+                   "atomic 1 onfail (m) +(m, 1) end"
+                   "En la primitiva +")
+(prueba-mal-tipado "abort exige una cadena"
+                   "abort(5)"
+                   "En abort: se esperaba string y se encontro int")
+(prueba-mal-tipado "campo de registro con otro tipo"
+                   (string-append cuenta "new Cuenta { titular = \"A\", saldo = 1 }")
+                   "En el campo saldo de new Cuenta: se esperaba ref(int) y se encontro int")
+(prueba-mal-tipado "field sobre algo que no es un registro"
+                   "field(5, saldo)"
+                   "field: se esperaba un registro y se encontro int")
+(prueba-mal-tipado "tipo de registro no declarado"
+                   "proc (x: Fantasma) x end"
+                   "tipo no declarado: Fantasma")
+(prueba-mal-tipado "identificador sin ligar"
+                   "+(x, 1)"
+                   "identificador no ligado: x")
+
+;; Un programa mal tipado no se evalua: ni siquiera se alcanza a reservar la
+;; celda del ref que lo precede, asi que el almacen queda como estaba.
+(initialize-store!)
+(newref 'marca)
+(intentar "begin ref(1); +(1, true) end")
+(verificar "un programa mal tipado no se evalua"
+           (number->string (length the-store))
+           "1")
+(prueba-mal-tipado "ese programa si se rechaza por tipos"
+                   "begin ref(1); +(1, true) end"
+                   "type-of")
 
 ;;; ==========================================================
 ;;; Resumen

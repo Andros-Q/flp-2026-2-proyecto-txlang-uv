@@ -14,7 +14,11 @@
 ;; Tipo del programa, escrito como texto: "int", "ref(bool)", "(int -> int)".
 (define tipo-del-programa
   (lambda (texto)
-    (eopl:error 'tipo-del-programa "el chequeador de tipos llega en la segunda entrega")))
+    (let ((pgm (scan&parse texto)))
+      (cases programa pgm
+        (un-programa (declaraciones cuerpo)
+          (tabla-de-registros declaraciones)
+          (tipo->texto (tipo-de-programa pgm)))))))
 
 (define verificar-nombres-distintos
   (lambda (nombres contexto)
