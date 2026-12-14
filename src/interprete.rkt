@@ -4,7 +4,7 @@
 ;Jhon Fabricio Hurtado Marin Codigo: 2459472
 ;Juan Esteban Aguirre Castañeda Codigo:2459676
 
-(require (only-in racket/base remq)
+(require (only-in racket/base remq with-handlers raise)
          "sintaxis.rkt"
          "ambiente.rkt"
          "almacen.rkt"
@@ -308,6 +308,14 @@
                               nombre campo)))))
         (eopl:error 'field "se esperaba un registro y se recibio: ~s" valor))))
 
+;; Reconoce el valor interno que transporta un abort hasta el atomic mas
+;; cercano. Los demas errores de Racket se propagan despues de revertir.
+(define aborto-txlang?
+  (lambda (valor)
+    (and (list? valor)
+         (= (length valor) 2)
+         (eq? (car valor) 'txlang-abort))))
+
 (define value-of
   (lambda (exp amb)
     (cases expresion exp
@@ -409,7 +417,30 @@
       (field-exp (registro campo)
         (leer-campo-registro (value-of registro amb) campo))
 
-      ;; quedan pendientes atomic y abort
+      (atomic-exp (cuerpo identificador manejador)
+        (begin
+          (begin-transaction!)
+          (with-handlers
+              (((lambda (error) #t)
+                (lambda (error)
+                  (rollback-transaction!)
+                  (if (aborto-txlang? error)
+                      (value-of manejador
+                                (ambiente-extendido
+                                 (list identificador)
+                                 (list (cadr error))
+                                 amb))
+                      (raise error)))))
+            (let ((resultado (value-of cuerpo amb)))
+              (begin
+                (commit-transaction!)
+                resultado)))))
+
+      (abort-exp (expresion)
+        (if (transaction-active?)
+            (raise (list 'txlang-abort (value-of expresion amb)))
+            (eopl:error 'abort "no hay un atomic activo")))
+
       (else
        (eopl:error 'value-of
                    "Esta expresion no pertenece al alcance de la primera entrega: ~s"

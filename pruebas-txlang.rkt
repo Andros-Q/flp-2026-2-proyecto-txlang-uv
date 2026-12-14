@@ -215,8 +215,39 @@
 
 (eopl:printf "~%== Segunda entrega ==~%")
 
-;; Agregue aquí las pruebas de la segunda entrega: bloques atomic que
-;; confirman y que revierten, anidamiento, registros, y al menos cinco
+;; Transacciones: confirmacion, reversión, escrituras repetidas y anidamiento.
+(prueba "atomic confirma sus escrituras"
+        "let x = ref(1) in begin atomic set x := 5 onfail (m) 0 end; deref(x) end end"
+        "5")
+(prueba "atomic revierte sus escrituras"
+        "let x = ref(1) in begin atomic begin set x := 5; abort(\"fallo\") end onfail (m) 0 end; deref(x) end end"
+        "1")
+(prueba "atomic conserva el valor anterior a varias escrituras"
+        "let x = ref(1) in begin atomic begin set x := 2; set x := 3; abort(\"fallo\") end onfail (m) 0 end; deref(x) end end"
+        "1")
+(prueba "abort hijo revierte solo la transaccion hija"
+        "let a = ref(1), b = ref(1) in begin atomic begin set a := 2; atomic begin set b := 9; abort(\"hija\") end onfail (m) unit end; set b := +(deref(b), 10); +(deref(a), deref(b)) end onfail (m) 0 end end end"
+        "13")
+(prueba "el padre puede revertir una hija confirmada"
+        "let a = ref(1), b = ref(1) in begin atomic begin set a := 2; atomic set b := 9 onfail (m) unit end; abort(\"padre\") end onfail (m) unit end; +(deref(a), deref(b)) end end"
+        "2")
+(prueba-rechazo "abort fuera de atomic se rechaza" "abort(\"sin transaccion\")")
+
+;; El diario tambien restaura las celdas previas y elimina las creadas.
+(initialize-store!)
+(define ubicacion-base (newref 'antes))
+(begin-transaction!)
+(setref! ubicacion-base 'durante)
+(newref 'nueva)
+(rollback-transaction!)
+(verificar "rollback restaura valores y quita referencias nuevas"
+           (if (and (eq? (deref ubicacion-base) 'antes)
+                    (= (length the-store) 1))
+               "si"
+               "no")
+           "si")
+
+;; Agregue aqui pruebas de registros y del chequeador: al menos cinco
 ;; programas mal tipados con prueba-rechazo o prueba-tipo. Por ejemplo:
 ;;
 ;; (prueba-tipo "tipo de un proc" "proc (x: int) x end" "(int -> int)")
