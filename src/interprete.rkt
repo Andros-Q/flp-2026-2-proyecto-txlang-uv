@@ -310,6 +310,10 @@
 
 
 
+;; Un aborto se levanta como excepcion y lo atrapa el atomic mas cercano.
+(define-datatype aborto-txl aborto-txl?
+  (un-aborto (mensaje string?)))
+
 (define value-of
   (lambda (exp amb)
     (cases expresion exp
