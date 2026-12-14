@@ -415,32 +415,63 @@
       (field-exp (registro campo)
         (leer-campo-registro (value-of registro amb) campo))
 
+      ;;Implementacion atomic-exp
+      (atomic-exp (body id final-exp)
+       (begin
+           (begin-transaction!);;Arranca Transaccion   
 
-      (atomic-exp (cuerpo id manejador)
-        (begin
-          (begin-transaction!)
-          (let ((resultado
-                 (with-handlers ((aborto-txl? (lambda (a) a)))
-                   (value-of cuerpo amb))))
-            (if (aborto-txl? resultado)
-                (begin
-                  (rollback-transaction!)
-                  (value-of manejador
-                            (ambiente-extendido
-                             (list id)
-                             (list (cases aborto-txl resultado
-                                     (un-aborto (mensaje) mensaje)))
-                             amb)))
-                (begin
-                  (commit-transaction!)
-                  resultado)))))
+          (with-handlers;; Permite capturar excepsiones y decidir como se va reaccionar
+             ([(lambda (abortaje-señal) ;;Predicado que comprueba si hay aborto o si no lo hay
+                (and
+                  (list? abortaje-señal);;Comprueba si es una lista
+                  (eq? (car abortaje-señal) 'value-abort);;Comprueba si la señal recibida en efecto es un aborto
+                  (= (length abortaje-señal) 2));;Deben que haber exactamente 2 elementos en la lista que corresponde con la señal enviada
+                 )
+               (lambda (abortaje-señal) ;;Manejador de la expresion
+                 ;; Si En efecto hay un abortaje de la operacion se revierte los cambios
+                 (rollback-transaction!)
+                 ;; Luego se evalua final-exp con el ambiente extendido
+                 (value-of final-exp ;;Se crea un ambiente extendido con el valor a abortar
+                     (ambiente-extendido ;;Para el mensaje que se guarda en onfail
+                     (list id)  
+                     (list (cadr abortaje-señal)) amb)
+                  )
+                )]
 
-      (abort-exp (e)
-        (let ((mensaje (value-of e amb)))
-          (if (transaction-active?)
-              (raise (un-aborto mensaje) #t)
-              (eopl:error 'abort "abort fuera de un bloque atomic: ~s" mensaje))))
+              ;; Segunda cláusula: cualquier otro error que pueda suceder ejemplo division por cero
+              [(lambda (abortaje-señal) #t)
+               (lambda (abortaje-señal)
+                 (rollback-transaction!);;Revierte el cambio al valor original
+                 (raise abortaje-señal))] ;;Vuelve a lanzar el error para que no se pierda
+              
+             )    ;;Camino exitoso si no hay un abort por lo tanto se ejecuta el atomic normal sin interrupcion
+             (let (
+	      [result (value-of body amb)];;Evaluo el cuerpo del atomic ->me devuelve el valor
+	     )
+              (begin 
+	       (commit-transaction!);;Se confirma transaccion
+                result;;Devuelve el valor evaludado del cuerpo inicialmente
+               ))
+          )
+        )
+      )
 
+      (abort-exp (body)
+
+         (if(eq? (transaction-active?) #f)
+             (eopl:error 'abort-exp "No hay una transaccion activa")
+
+             ;;si en efecto hay una transaccion activa
+             (let(
+              [save-value (value-of body amb)];;Evaluo el cuerpo para obtener valor
+             )
+              (raise (list 'value-abort save-value));;Envia la señal
+             )    
+         )        
+         
+       )
+
+      
       (else
        (eopl:error 'value-of
                    "Esta expresion no pertenece al alcance de la primera entrega: ~s"
